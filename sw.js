@@ -1,5 +1,5 @@
 /* VendTracker service worker: cache core app shell for offline use */
-const CACHE_NAME = "vendtracker-pwa-v1";
+const CACHE_NAME = "vendtracker-pwa-v2";
 const ASSETS = [
   "./",
   "./index.html",
@@ -26,7 +26,6 @@ self.addEventListener("fetch", (event) => {
   const req = event.request;
   event.respondWith(
     caches.match(req).then((cached) => cached || fetch(req).then((resp) => {
-      // Cache same-origin GET requests
       try {
         const url = new URL(req.url);
         if (req.method === "GET" && url.origin === self.location.origin) {
