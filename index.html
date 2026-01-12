@@ -54,6 +54,17 @@ textarea{min-height:86px;resize:vertical}
 .help{color:var(--muted);font-size:12px;line-height:1.35;margin-top:6px}
 .toolbar{display:flex;gap:10px;flex-wrap:wrap;align-items:center;justify-content:space-between;margin:10px 0}
 .tablewrap{overflow:auto;border:1px solid rgba(34,49,85,.75);border-radius:14px;background:rgba(9,13,23,.35)}
+
+/* Machines list: make vertically scrollable so all columns/rows are reachable on small screens */
+#machinesListWrap{max-height:52vh;overflow:auto}
+@media (max-width: 900px){
+  /* Ensure Add/Update card stays above Machine List on mobile */
+  #tab-machines .cards.two{display:flex;flex-direction:column}
+  #tab-machines .cards.two > .card{order:0}
+  #tab-machines .cards.two > .card:first-child{order:-1}
+  #machinesListWrap{max-height:45vh}
+}
+
 table{width:100%;border-collapse:collapse;min-width:860px}
 th,td{padding:10px;border-bottom:1px solid rgba(34,49,85,.55);font-size:13px;vertical-align:top}
 th{position:sticky;top:0;background:rgba(17,26,46,.95);color:var(--muted);text-align:left;font-weight:800;z-index:5}
@@ -73,13 +84,6 @@ border-top:1px solid rgba(34,49,85,.65)}
 color:var(--muted);font-size:12px;line-height:1.35;white-space:pre-line}
 @media(max-width:980px){.grid{grid-template-columns:1fr}nav{position:relative;top:auto}table{min-width:720px}}
 </style>
-
-<link rel="manifest" href="app.webmanifest">
-<meta name="theme-color" content="#0b0f19">
-<link rel="apple-touch-icon" href="icons/icon-192.png">
-<meta name="apple-mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-
 </head>
 <body>
 <header>
@@ -191,7 +195,7 @@ color:var(--muted);font-size:12px;line-height:1.35;white-space:pre-line}
 
           <div class="card">
             <h3 style="margin:0 0 10px;font-size:14px">Machine List</h3>
-            <div class="tablewrap">
+            <div class="tablewrap" id="machinesListWrap">
               <table>
                 <thead><tr><th>Machine</th><th>Status</th><th>Type</th><th>Location</th><th>Comm</th><th>Freq</th><th>Last Visit</th><th>Actions</th></tr></thead>
                 <tbody id="machinesTable"></tbody>
@@ -199,6 +203,30 @@ color:var(--muted);font-size:12px;line-height:1.35;white-space:pre-line}
             </div>
           </div>
         </div>
+      
+        <div class="card">
+          <h3 style="margin:0 0 10px;font-size:14px">Inventory per Machine</h3>
+          <div class="row">
+            <div><label>Machine</label><select id="mi_machine"></select></div>
+            <div><label>SKU</label><select id="mi_sku"></select></div>
+          </div>
+          <div class="row">
+            <div><label>On-hand Qty</label><input id="mi_qty" type="number" min="0" step="1" placeholder="0"/></div>
+            <div><label>Par Level (optional)</label><input id="mi_par" type="number" min="0" step="1" placeholder=""/></div>
+          </div>
+          <div class="actions">
+            <button id="mi_save" type="button">Save Inventory</button>
+            <button class="secondary" id="mi_clear" type="button">Clear</button>
+          </div>
+          <div class="help">Tip: Select a machine to view its inventory list below. Use Edit to load a row into the form.</div>
+          <div class="tablewrap" id="mi_tablewrap" style="margin-top:10px;max-height:45vh">
+            <table>
+              <thead><tr><th>SKU</th><th>Name</th><th>On-hand</th><th>Par</th><th>Updated</th><th>Actions</th></tr></thead>
+              <tbody id="mi_table"></tbody>
+            </table>
+          </div>
+        </div>
+
       </section>
 
       <section class="section" id="tab-inventory">
@@ -515,6 +543,7 @@ window.addEventListener("DOMContentLoaded", () => {
   const empty = () => ({
     settings: { defaultCommission: 10, defaultFreq: 7, currency: "$", owner: "" },
     machines: [], skus: [], planograms: [], visits: [], tickets: [], expenses: [],
+    machineInventory: [],
     meta: { lastSavedISO: null }
   });
 
@@ -536,7 +565,8 @@ window.addEventListener("DOMContentLoaded", () => {
         planograms: Array.isArray(s.planograms)? s.planograms : [],
         visits: Array.isArray(s.visits)? s.visits : [],
         tickets: Array.isArray(s.tickets)? s.tickets : [],
-        expenses: Array.isArray(s.expenses)? s.expenses : []
+        expenses: Array.isArray(s.expenses)? s.expenses : [],
+        machineInventory: Array.isArray(s.machineInventory)? s.machineInventory : []
       };
     }catch(e){
       console.warn("Load failed", e);
@@ -623,12 +653,14 @@ window.addEventListener("DOMContentLoaded", () => {
     fillSelect("p_machine", machines, m=>`${m.id} — ${m.location||"(No location)"}`, "Select…");
     fillSelect("v_machine", machines, m=>`${m.id} — ${m.location||"(No location)"}`, "Select…");
     fillSelect("t_machine", machines, m=>`${m.id} — ${m.location||"(No location)"}`, "Select…");
+    fillSelect("mi_machine", machines, m=>`${m.id} — ${m.location||"(No location)"}`, "Select…");
     fillSelect("e_machine", machines, m=>`${m.id} — ${m.location||"(No location)"}`, "(General / Not tied to a machine)");
     fillSelect("r_machine", machines, m=>`${m.id} — ${m.location||"(No location)"}`, "(All machines)");
 
     const skus = state.skus.slice().sort((a,b)=>a.id.localeCompare(b.id));
     fillSelect("p_sku", skus, s=>`${s.id} — ${s.name||"(No name)"}`, "Select…");
     fillSelect("li_sku", skus, s=>`${s.id} — ${s.name||"(No name)"}`, "Select…");
+    fillSelect("mi_sku", skus, s=>`${s.id} — ${s.name||"(No name)"}`, "Select…");
   }
 
   function clearMachine(){
@@ -668,6 +700,7 @@ window.addEventListener("DOMContentLoaded", () => {
   }
   function deleteMachine(id){
     state.machines = state.machines.filter(m=>m.id!==id);
+    state.machineInventory = (state.machineInventory||[]).filter(x=>x.machineId!==id);
     save();
   }
 
@@ -676,6 +709,22 @@ window.addEventListener("DOMContentLoaded", () => {
     $("s_cost").value=""; $("s_price").value=""; $("s_par").value=""; $("s_notes").value="";
   }
   $("clearSku").addEventListener("click", clearSku);
+
+
+  $("mi_clear") && $("mi_clear").addEventListener("click", clearMI);
+  $("mi_machine") && $("mi_machine").addEventListener("change", () => { clearMI(); renderMachineInventory(); });
+  $("mi_save") && $("mi_save").addEventListener("click", () => {
+    const machineId = t($("mi_machine").value);
+    const skuId = t($("mi_sku").value);
+    if(!machineId){ alert("Select a machine."); return; }
+    if(!skuId){ alert("Select a SKU."); return; }
+    const onHand = parseInt($("mi_qty").value||"0", 10);
+    const parRaw = $("mi_par").value;
+    const par = parRaw==="" ? null : parseInt(parRaw, 10);
+    upsertMachineInventory({ machineId, skuId, onHand: isNaN(onHand)?0:onHand, par: (par==null||isNaN(par))?null:par, updatedISO: nowISO() });
+    save();
+  });
+
 
   $("saveSku").addEventListener("click", () => {
     const id = t($("s_id").value);
@@ -704,6 +753,7 @@ window.addEventListener("DOMContentLoaded", () => {
   function deleteSku(id){
     state.skus = state.skus.filter(s=>s.id!==id);
     state.planograms = state.planograms.filter(p=>p.skuId!==id);
+    state.machineInventory = (state.machineInventory||[]).filter(x=>x.skuId!==id);
     save();
   }
   function skuName(id){
@@ -1102,7 +1152,87 @@ window.addEventListener("DOMContentLoaded", () => {
     }));
   }
 
-  function renderSkus(){
+  
+  // -------- Inventory per machine (on-hand + par) --------
+  function invKey(machineId, skuId){ return `${machineId}||${skuId}`; }
+
+  function upsertMachineInventory(rec){
+    state.machineInventory = state.machineInventory || [];
+    const k = invKey(rec.machineId, rec.skuId);
+    const idx = state.machineInventory.findIndex(x => invKey(x.machineId, x.skuId) === k);
+    if(idx >= 0) state.machineInventory[idx] = { ...state.machineInventory[idx], ...rec };
+    else state.machineInventory.push(rec);
+  }
+
+  function deleteMachineInventory(machineId, skuId){
+    state.machineInventory = (state.machineInventory||[]).filter(x => !(x.machineId===machineId && x.skuId===skuId));
+    save();
+  }
+
+  function renderMachineInventory(){
+    const sel = $("mi_machine");
+    const machineId = sel && sel.value ? sel.value : "";
+    const tbody = $("mi_table");
+    if(!tbody) return;
+    tbody.innerHTML = "";
+    if(!machineId){
+      tbody.innerHTML = `<tr><td colspan="6" class="muted">Select a machine to view inventory.</td></tr>`;
+      return;
+    }
+    const rows = (state.machineInventory||[])
+      .filter(x=>x.machineId===machineId)
+      .slice()
+      .sort((a,b)=>a.skuId.localeCompare(b.skuId));
+
+    if(!rows.length){
+      tbody.innerHTML = `<tr><td colspan="6" class="muted">No inventory rows yet for this machine.</td></tr>`;
+      return;
+    }
+
+    tbody.innerHTML = rows.map(r=>{
+      const s = state.skus.find(z=>z.id===r.skuId) || {};
+      const updated = r.updatedISO ? new Date(r.updatedISO).toLocaleString() : "—";
+      return `<tr>
+        <td>${esc(r.skuId)}</td>
+        <td>${esc(s.name||"")}</td>
+        <td>${num(r.onHand)}</td>
+        <td>${r.par==null||r.par==="" ? "—" : num(r.par)}</td>
+        <td class="muted">${esc(updated)}</td>
+        <td>
+          <button class="secondary" type="button" data-act="editMi" data-sku="${esc(r.skuId)}">Edit</button>
+          <button class="danger" type="button" data-act="delMi" data-sku="${esc(r.skuId)}">Delete</button>
+        </td>
+      </tr>`;
+    }).join("");
+
+    // wire row buttons
+    tbody.querySelectorAll("button[data-act]").forEach(btn=>{
+      btn.addEventListener("click", ()=>{
+        const act = btn.dataset.act;
+        const skuId = btn.dataset.sku;
+        if(act==="editMi"){
+          const r = (state.machineInventory||[]).find(x=>x.machineId===machineId && x.skuId===skuId);
+          if(!r) return;
+          $("mi_sku").value = skuId;
+          $("mi_qty").value = r.onHand ?? 0;
+          $("mi_par").value = r.par ?? "";
+          // scroll to the form for convenience
+          try{ $("mi_sku").scrollIntoView({behavior:"smooth", block:"center"}); }catch{}
+        }else if(act==="delMi"){
+          if(!confirm(`Delete inventory row for ${machineId} / ${skuId}?`)) return;
+          deleteMachineInventory(machineId, skuId);
+        }
+      });
+    });
+  }
+
+  function clearMI(){
+    if($("mi_sku")) $("mi_sku").value="";
+    if($("mi_qty")) $("mi_qty").value="0";
+    if($("mi_par")) $("mi_par").value="";
+  }
+
+function renderSkus(){
     const tb = $("skusTable");
     tb.innerHTML = "";
     state.skus.slice().sort((a,b)=>a.id.localeCompare(b.id)).forEach(s=>{
@@ -1355,6 +1485,7 @@ window.addEventListener("DOMContentLoaded", () => {
     updateCounts();
     refreshSelects();
     renderMachines();
+    renderMachineInventory();
     renderSkus();
     renderPlanograms();
     renderVisits();
@@ -1376,14 +1507,6 @@ window.addEventListener("DOMContentLoaded", () => {
   refresh();
   save(); // show last saved immediately
 });
-
-// PWA: enable offline cache when hosted (e.g., GitHub Pages)
-if ("serviceWorker" in navigator) {
-  window.addEventListener("load", () => {
-    navigator.serviceWorker.register("./sw.js").catch(() => {});
-  });
-}
-
 </script>
 </body>
 </html>
