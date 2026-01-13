@@ -54,9 +54,20 @@ textarea{min-height:86px;resize:vertical}
 .help{color:var(--muted);font-size:12px;line-height:1.35;margin-top:6px}
 .toolbar{display:flex;gap:10px;flex-wrap:wrap;align-items:center;justify-content:space-between;margin:10px 0}
 .tablewrap{overflow:auto;border:1px solid rgba(34,49,85,.75);border-radius:14px;background:rgba(9,13,23,.35)}
+#machinesListWrap.tablewrap{overflow-x:auto;overflow-y:visible}
 
 /* Machines list: make vertically scrollable so all columns/rows are reachable on small screens */
-#machinesListWrap{max-height:52vh;overflow:auto}
+#machinesListWrap{max-height:none;overflow-x:auto;overflow-y:visible}
+
+/* Machine List card: scroll vertically from the very top of the card */
+.machineListCard{max-height:60vh;overflow:auto}
+.machineListCard > h3{
+  position:sticky;top:0;z-index:3;
+  padding:10px 0;
+  background:rgba(10,14,24,.96);
+  border-bottom:1px solid rgba(34,49,85,.55)
+}
+
 @media (max-width: 900px){
   /* Ensure Add/Update card stays above Machine List on mobile */
   #tab-machines .cards.two{display:flex;flex-direction:column}
@@ -193,7 +204,7 @@ color:var(--muted);font-size:12px;line-height:1.35;white-space:pre-line}
             <div class="help">Tip: Use Edit in the list to load a machine into this form.</div>
           </div>
 
-          <div class="card">
+          <div class="card machineListCard">
             <h3 style="margin:0 0 10px;font-size:14px">Machine List</h3>
             <div class="tablewrap" id="machinesListWrap">
               <table>
@@ -480,7 +491,34 @@ color:var(--muted);font-size:12px;line-height:1.35;white-space:pre-line}
             </div>
           </div>
         </div>
-      </section>
+      
+        <div style="height:12px"></div>
+        <div class="card">
+          <h3 style="margin:0 0 10px;font-size:14px">Low Stock / Pick List</h3>
+          <div class="row">
+            <div><label>Machine</label><select id="pl_machine"></select></div>
+            <div><label>Only show Needed &gt; 0</label>
+              <select id="pl_only_needed"><option value="true">Yes</option><option value="false">No</option></select>
+            </div>
+          </div>
+          <div class="toolbar">
+            <div class="actions"><button class="good" id="runPickList" type="button">Generate Pick List</button></div>
+            <div class="actions"><button class="secondary" id="csvPickList" type="button">Pick List CSV</button></div>
+          </div>
+          <div class="notice">Needed is calculated as Par − On-hand (minimum 0). Par is taken from enabled planograms (sum per SKU). If no planogram exists for a SKU, it falls back to Machine Inventory Par (if set), otherwise SKU Default Par.</div>
+          <div class="tablewrap" style="max-height:320px;overflow:auto">
+            <table style="min-width:900px">
+              <thead><tr>
+                <th>Machine</th><th>Location</th><th>SKU</th><th>Product</th>
+                <th style="text-align:right">On-hand</th>
+                <th style="text-align:right">Par</th>
+                <th style="text-align:right">Needed</th>
+              </tr></thead>
+              <tbody id="pickTable"></tbody>
+            </table>
+          </div>
+        </div>
+</section>
 
       <section class="section" id="tab-settings">
         <div class="cards two">
@@ -495,39 +533,7 @@ color:var(--muted);font-size:12px;line-height:1.35;white-space:pre-line}
               <div><label>Owner Name (optional)</label><input id="set_owner" placeholder="Your business name"/></div>
             </div>
             <div class="toolbar"><div class="actions"><button class="good" id="saveSettings" type="button">Save Settings</button></div></div>
-            <div class="help">Settings are stored locally with your records on this device.</div>
-          </div>
-
-          <div class="card">
-            <h3 style="margin:0 0 10px;font-size:14px">Data Management</h3>
-            <div class="notice">Data is stored in this browser on this device. Clearing browser data deletes records unless you export a JSON backup.</div>
-            <div style="height:10px"></div>
-            <div class="toolbar">
-              <div class="actions">
-                <button class="secondary" id="exportJson" type="button">Export JSON</button>
-                <button class="secondary" id="importJson" type="button">Import JSON</button>
-                <button class="secondary" id="demo" type="button">Load Demo</button>
-              </div>
-              <div class="actions">
-                <button class="danger" id="reset" type="button">Reset</button>
-              </div>
-            </div>
-            <div class="help">Best practice: export JSON weekly (or before major edits).</div>
-          </div>
-        </div>
-      </section>
-
-      <div class="footer">
-        <div>Offline tracker • Data stored on this device only • Use JSON backups for portability.</div>
-        <div><a class="linklike" id="top">Back to top</a> <span style="color:var(--muted)"> • </span> <span style="font-family:ui-monospace,Consolas,monospace" id="saved">Last saved: —</span></div>
-      </div>
-    </main>
-  </div>
-</div>
-
-<input type="file" id="file" accept="application/json" style="display:none"/>
-
-<script>
+            <div class="h
 window.addEventListener("DOMContentLoaded", () => {
   const KEY = "vending_tracker_offline_v1";
   const $ = (id) => document.getElementById(id);
@@ -656,6 +662,7 @@ window.addEventListener("DOMContentLoaded", () => {
     fillSelect("mi_machine", machines, m=>`${m.id} — ${m.location||"(No location)"}`, "Select…");
     fillSelect("e_machine", machines, m=>`${m.id} — ${m.location||"(No location)"}`, "(General / Not tied to a machine)");
     fillSelect("r_machine", machines, m=>`${m.id} — ${m.location||"(No location)"}`, "(All machines)");
+    fillSelect("pl_machine", machines, m=>`${m.id} — ${m.location||"(No location)"}`, "(All machines)");
 
     const skus = state.skus.slice().sort((a,b)=>a.id.localeCompare(b.id));
     fillSelect("p_sku", skus, s=>`${s.id} — ${s.name||"(No name)"}`, "Select…");
@@ -833,6 +840,8 @@ window.addEventListener("DOMContentLoaded", () => {
     const machineId = $("v_machine").value;
     if(!machineId){ alert("Machine is required."); return; }
     const visitId = t($("v_id").value) || uid("VISIT");
+
+    // Build new visit record from form
     const v = {
       visitId,
       date: $("v_date").value || todayISO(),
@@ -844,8 +853,15 @@ window.addEventListener("DOMContentLoaded", () => {
       notes: t($("v_notes").value),
       lineItems: lines.map(x=>({skuId:x.skuId, qtyAdded:x.qtyAdded, outOfStockFound:x.oos}))
     };
+
+    // If editing an existing visit, apply inventory delta (old -> new)
     const idx = state.visits.findIndex(x=>x.visitId===visitId);
+    const oldV = idx>=0 ? state.visits[idx] : null;
     if(idx>=0) state.visits[idx]=v; else state.visits.push(v);
+
+    // Inventory integration: apply restock line items to Machine Inventory
+    applyVisitToInventory(oldV, v);
+
     save();
     clearVisit();
   });
@@ -1125,6 +1141,97 @@ window.addEventListener("DOMContentLoaded", () => {
     download(`report-summary-${todayISO()}.csv`, csv(rows), "text/csv");
   });
 
+  // Pick List (Low Stock) Report
+  let lastPickList = null;
+
+  function computeParFor(machineId, skuId){
+    // 1) Planograms (enabled) summed per SKU
+    const slots = (state.planograms||[]).filter(p=>p.machineId===machineId && p.skuId===skuId && p.enabled);
+    const sumPlan = slots.reduce((a,p)=>a + Math.max(0, Math.floor(n(p.par))), 0);
+    if(sumPlan > 0) return sumPlan;
+
+    // 2) Machine Inventory Par (if set)
+    const mi = (state.machineInventory||[]).find(x=>x.machineId===machineId && x.skuId===skuId);
+    if(mi && mi.par!=null && mi.par!=="" && !isNaN(parseInt(mi.par,10))) return Math.max(0, parseInt(mi.par,10));
+
+    // 3) SKU defaultPar
+    const s = (state.skus||[]).find(x=>x.id===skuId);
+    if(s && s.defaultPar!=null && !isNaN(parseInt(s.defaultPar,10))) return Math.max(0, parseInt(s.defaultPar,10));
+
+    return 0;
+  }
+
+  function computeOnHand(machineId, skuId){
+    const mi = (state.machineInventory||[]).find(x=>x.machineId===machineId && x.skuId===skuId);
+    if(mi && mi.onHand!=null && !isNaN(parseInt(mi.onHand,10))) return Math.max(0, parseInt(mi.onHand,10));
+    return 0;
+  }
+
+  function renderPickList(){
+    const tb = $("pickTable");
+    if(!tb) return;
+    tb.innerHTML = "";
+    (lastPickList||[]).forEach(r=>{
+      const tr = document.createElement("tr");
+      tr.innerHTML = `<td style="font-family:ui-monospace,Consolas,monospace">${esc(r.machineId)}</td>
+        <td>${esc(r.location||"")}</td>
+        <td style="font-family:ui-monospace,Consolas,monospace">${esc(r.skuId)}</td>
+        <td>${esc(r.product||"")}</td>
+        <td style="text-align:right">${esc(r.onHand)}</td>
+        <td style="text-align:right">${esc(r.par)}</td>
+        <td style="text-align:right"><span class="${r.needed>0?'pill warn':'pill'}">${esc(r.needed)}</span></td>`;
+      tb.appendChild(tr);
+    });
+  }
+
+  function runPickList(){
+    const machine = $("pl_machine") ? $("pl_machine").value : "";
+    const onlyNeeded = $("pl_only_needed") ? ($("pl_only_needed").value==="true") : true;
+
+    const machines = machine ? state.machines.filter(m=>m.id===machine) : state.machines.slice();
+    const skuIds = (state.skus||[]).map(s=>s.id);
+
+    // Build pick list only for SKUs that are relevant to the machine (planogram or inventory or defaultPar>0)
+    const rows = [];
+    machines.forEach(m=>{
+      skuIds.forEach(skuId=>{
+        const par = computeParFor(m.id, skuId);
+        const hasPlan = (state.planograms||[]).some(p=>p.machineId===m.id && p.skuId===skuId && p.enabled);
+        const hasInv = (state.machineInventory||[]).some(x=>x.machineId===m.id && x.skuId===skuId);
+        if(!(hasPlan || hasInv || par>0)) return;
+
+        const onHand = computeOnHand(m.id, skuId);
+        const needed = Math.max(0, par - onHand);
+        if(onlyNeeded && needed<=0) return;
+
+        rows.push({
+          machineId: m.id,
+          location: m.location||"",
+          skuId,
+          product: skuName(skuId)||"",
+          onHand,
+          par,
+          needed
+        });
+      });
+    });
+
+    // Sort: highest needed first, then machine, then sku
+    rows.sort((a,b)=> (b.needed-a.needed) || a.machineId.localeCompare(b.machineId) || a.skuId.localeCompare(b.skuId));
+
+    lastPickList = rows;
+    renderPickList();
+  }
+
+  $("runPickList") && $("runPickList").addEventListener("click", runPickList);
+
+  $("csvPickList") && $("csvPickList").addEventListener("click", ()=>{
+    if(!lastPickList){ alert("Generate a pick list first."); return; }
+    const rows = [["machineId","location","skuId","product","onHand","par","needed"]];
+    lastPickList.forEach(r=>rows.push([r.machineId,r.location,r.skuId,r.product,r.onHand,r.par,r.needed]));
+    download(`pick-list-${todayISO()}.csv`, csv(rows), "text/csv");
+  });
+
   function renderMachines(){
     const tb = $("machinesTable");
     tb.innerHTML = "";
@@ -1162,6 +1269,48 @@ window.addEventListener("DOMContentLoaded", () => {
     const idx = state.machineInventory.findIndex(x => invKey(x.machineId, x.skuId) === k);
     if(idx >= 0) state.machineInventory[idx] = { ...state.machineInventory[idx], ...rec };
     else state.machineInventory.push(rec);
+  }
+
+  // Inventory integration: apply delta from Service Visits (restock line items)
+  function applyVisitToInventory(oldV, newV){
+    // Only act if there are any line items
+    const oldItems = (oldV && Array.isArray(oldV.lineItems)) ? oldV.lineItems : [];
+    const newItems = (newV && Array.isArray(newV.lineItems)) ? newV.lineItems : [];
+
+    // Build delta map keyed by machineId|skuId
+    const deltas = new Map();
+
+    function addDelta(machineId, skuId, deltaQty){
+      if(!machineId || !skuId || !deltaQty) return;
+      const k = invKey(machineId, skuId);
+      deltas.set(k, (deltas.get(k)||0) + deltaQty);
+    }
+
+    // Reverse old visit impact
+    oldItems.forEach(li=>{
+      const qty = Math.max(0, Math.floor(n(li.qtyAdded)));
+      if(qty>0) addDelta(oldV.machineId, li.skuId, -qty);
+    });
+
+    // Apply new visit impact
+    newItems.forEach(li=>{
+      const qty = Math.max(0, Math.floor(n(li.qtyAdded)));
+      if(qty>0) addDelta(newV.machineId, li.skuId, +qty);
+    });
+
+    // Apply all deltas to inventory
+    if(deltas.size===0) return;
+    state.machineInventory = state.machineInventory || [];
+
+    deltas.forEach((delta, key)=>{
+      // key is invKey(machineId, skuId) which is `${machineId}||${skuId}`
+      const parts = key.split("||");
+      const machineId = parts[0], skuId = parts[1];
+      const existing = (state.machineInventory||[]).find(x=>invKey(x.machineId,x.skuId)===key);
+      const cur = existing && !isNaN(parseInt(existing.onHand,10)) ? parseInt(existing.onHand,10) : 0;
+      const next = Math.max(0, cur + delta);
+      upsertMachineInventory({ machineId, skuId, onHand: next, updatedISO: nowISO() });
+    });
   }
 
   function deleteMachineInventory(machineId, skuId){
@@ -1428,6 +1577,86 @@ function renderSkus(){
     $("cVisits").textContent = state.visits.length;
     $("cTickets").textContent = state.tickets.length;
     $("cExpenses").textContent = state.expenses.length;
+  }
+
+  function demo(){
+    if(!confirm("Load demo data (overwrites current data)?")) return;
+    state = empty();
+    state.settings = { defaultCommission: 10, defaultFreq: 7, currency: "$", owner: "" };
+
+    state.machines = [
+      { id:"M-001", status:"Active", type:"Snack", model:"AMS 39", location:"Acme Warehouse", address:"123 Industrial Dr", commissionPct:10, serviceFreqDays:7, notes:"Key at front desk." },
+      { id:"M-002", status:"Active", type:"Drink", model:"DN 501E", location:"Fit24 Gym", address:"9 Main St", commissionPct:12, serviceFreqDays:5, notes:"Service after 10am." }
+    ];
+    state.skus = [
+      { id:"SKU-CHIPS-001", category:"Snack", name:"Doritos Nacho", upc:"", cost:0.62, price:1.75, defaultPar:12, notes:"Case size 64" },
+      { id:"SKU-CANDY-001", category:"Candy", name:"Snickers", upc:"", cost:0.55, price:1.50, defaultPar:10, notes:"Case size 48" },
+      { id:"SKU-DRINK-001", category:"Drink", name:"Coke 20oz", upc:"", cost:0.95, price:2.25, defaultPar:20, notes:"Case size 24" }
+    ];
+    state.planograms = [
+      { machineId:"M-001", slot:"A1", skuId:"SKU-CHIPS-001", par:12, enabled:true },
+      { machineId:"M-001", slot:"B1", skuId:"SKU-CANDY-001", par:10, enabled:true },
+      { machineId:"M-002", slot:"1", skuId:"SKU-DRINK-001", par:20, enabled:true }
+    ];
+    state.visits = [
+      { visitId:"VISIT-DEMO-1", date: todayISO(), machineId:"M-001", type:"Restock + Collection", cash:65.25, card:88.10, coin:6.00, notes:"One spiral jammed briefly.", lineItems:[
+        { skuId:"SKU-CHIPS-001", qtyAdded:12, outOfStockFound:false },
+        { skuId:"SKU-CANDY-001", qtyAdded:10, outOfStockFound:true }
+      ] }
+    ];
+    state.tickets = [
+      { ticketId:"TICKET-DEMO-1", status:"Open", priority:"High", machineId:"M-001", opened: todayISO(), resolved:"", downtimeHrs:null, issueType:"Motor/Spiral", parts:"", notes:"Slot B2 occasionally fails to vend." }
+    ];
+    state.expenses = [
+      { expenseId:"EXP-DEMO-1", date: todayISO(), category:"Inventory", vendor:"Sam's Club", machineId:"M-001", amount:42.30, notes:"Snacks + candy restock" },
+      { expenseId:"EXP-DEMO-2", date: todayISO(), category:"Fees/Processing", vendor:"Card Processor", machineId:"", amount:12.50, notes:"Monthly processing fees" }
+    ];
+
+    save();
+    clearMachine(); clearSku(); clearVisit(); clearTicket(); clearExpense();
+    loadSettingsUI();
+  }
+
+  function reset(){
+    if(!confirm("This will delete ALL tracker data on this device. Continue?")) return;
+    state = empty();
+    save();
+    clearMachine(); clearSku(); clearVisit(); clearTicket(); clearExpense();
+    loadSettingsUI();
+  }
+
+  $("demo").addEventListener("click", demo);
+  $("demoTop").addEventListener("click", demo);
+  $("reset").addEventListener("click", reset);
+  $("resetTop").addEventListener("click", reset);
+
+  function refresh(){
+    updateCounts();
+    refreshSelects();
+    renderMachines();
+    renderMachineInventory();
+    renderSkus();
+    renderPlanograms();
+    renderVisits();
+    renderTickets();
+    renderExpenses();
+    renderDashboard();
+    loadSettingsUI();
+  }
+
+  $("v_date").value = todayISO();
+  $("t_opened").value = todayISO();
+  $("e_date").value = todayISO();
+
+  const dTo = todayISO();
+  const dFrom = new Date(); dFrom.setDate(dFrom.getDate()-30);
+  $("r_to").value = dTo;
+  $("r_from").value = dFrom.toISOString().slice(0,10);
+
+  refresh();
+  save(); // show last saved immediately
+});
+ state.expenses.length;
   }
 
   function demo(){
